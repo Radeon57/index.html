@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>หนทางบำเพ็ญเซียน • Polished</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;700&amp;family=Inter:wght@400;500;600&amp;display=swap');
+  body { font-family: 'Noto Sans Thai', 'Inter', system-ui, sans-serif; }
+  .game-container { max-width: 480px; margin: 0 auto; }
+  .tab-active { border-bottom: 3px solid #d8b65a; color: #d8b65a; }
+  .damage-float { position: absolute; font-weight: 800; text-shadow: 0 2px 4px #000; pointer-events: none; animation: damagePop 0.7s ease forwards; z-index: 50; }
+  @keyframes damagePop { 0% { transform: translateY(0) scale(1); opacity: 1; } 100% { transform: translateY(-40px) scale(0.7); opacity: 0; } }
+</style>
+</head>
+<body class="bg-zinc-950 text-zinc-200">
+<div class="game-container min-h-screen flex flex-col p-3">
+  <!-- Header -->
+  <div class="flex items-center gap-3 mb-4">
+    <div id="avatar" class="w-16 h-16 flex-shrink-0"></div>
+    <div class="flex-1 min-w-0">
+      <div id="realm" class="text-2xl font-bold text-amber-400 tracking-tight"></div>
+      <div id="title" class="text-sm text-zinc-400"></div>
+      <div id="power" class="text-xs text-zinc-500 mt-0.5"></div>
+    </div>
+    <div class="text-right text-sm">
+      <div class="flex items-center justify-end gap-1 text-amber-400"><span>◈</span> <span id="stones">0</span></div>
+      <div class="flex items-center justify-end gap-1 text-emerald-400"><span>❖</span> <span id="coins">0</span></div>
+    </div>
+  </div>
+
+  <!-- Qi Bar -->
+  <div class="mb-4">
+    <div class="flex justify-between text-xs mb-1 px-1">
+      <span id="qsec" class="text-cyan-400"></span>
+      <span id="critline" class="text-zinc-400"></span>
+    </div>
+    <div class="h-3 bg-zinc-800 rounded-full overflow-hidden">
+      <div id="qfill" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-200" style="width:0%"></div>
+    </div>
+    <div id="qtext" class="text-center text-xs mt-1 text-zinc-400"></div>
+  </div>
+
+  <!-- Action Buttons -->
+  <div class="grid grid-cols-2 gap-3 mb-4">
+    <button onclick="meditate()" class="py-3.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-semibold text-lg transition-colors">นั่งสมาธิ</button>
+    <button id="btnBreak" onclick="breakthrough(false)" class="py-3.5 rounded-2xl font-semibold text-lg transition-colors"></button>
+  </div>
+
+  <!-- Tabs -->
+  <div class="flex border-b border-zinc-800 mb-3 text-sm">
+    <button onclick="setTab('culti')" class="tab-btn flex-1 py-2.5 font-medium" data-tab="culti">บำเพ็ญ</button>
+    <button onclick="setTab('hunt')" class="tab-btn flex-1 py-2.5 font-medium" data-tab="hunt">ล่าปีศาจ</button>
+    <button onclick="setTab('tower')" class="tab-btn flex-1 py-2.5 font-medium" data-tab="tower">หอคอย</button>
+    <button onclick="setTab('clones')" class="tab-btn flex-1 py-2.5 font-medium" data-tab="clones">โคลนเงา</button>
+    <button onclick="setTab('challenges')" class="tab-btn flex-1 py-2.5 font-medium" data-tab="challenges">ท้าทาย</button>
+    <button onclick="setTab('sys')" class="tab-btn flex-1 py-2.5 font-medium" data-tab="sys">ระบบ</button>
+  </div>
+
+  <div id="tab-content" class="flex-1 overflow-y-auto pb-4 text-sm"></div>
+</div>
+
+<script>
+"use strict";
+
+// ==================== DATA ====================
+const REALMS = [
+  {n:"มนุษย์ธรรมดา", sub:1}, {n:"ฝึกชี่", sub:9}, {n:"สร้างฐาน", sub:9}, {n:"แกนทอง", sub:9},
+  {n:"ทารกหยวน", sub:9}, {n:"แปรเทพ", sub:9}, {n:"หลอมความว่าง", sub:9}, {n:"รวมร่าง", sub:9},
+  {n:"มหายาน", sub:9}, {n:"ข้ามวิบัติ", sub:9}, {n:"เซียนอมตะ", sub:1}
+];
+
+const MOBS = ["หมาป่าภูเขา","งูพิษเขียว","ลิงกระบี่","เสือเขี้ยวเหล็ก","ปีศาจหมอก","นักพรตชั่ว","ภูตป่าช้า","มังกรน้อย","อสูรหิน","จิ้งจอกเก้าหาง"];
+const BOSSES = ["ราชาหมาป่าเงิน","พญางูหยก","จอมมารหุบเขา","เฒ่าปีศาจกระดูก","พญามังกรไฟ","อสูรราชันย์"];
+const MOBEMO = ["🐺","🐍","🐒","🐯","👻","🥷","🧟","🐉","🗿","🦊"];
+const BOSSEMO = ["🐺","🐲","👹","💀","🔥","👑"];
+
+let g = {
+  qi: 0, ri: 0, layer: 1, stones: 420, coins: 180, blessing: 0, awaken: 0, rebirth: 0,
+  up: {flat: 8, mult: 1, mine: 3, click: 9}, cu: {atk: 10, def: 9, hp: 11, crit: 8, critd: 7},
+  hp: 0, field: {stage: 1, killsStage: 0, mon: null},
+  totalKills: 0, gear: {}, inv: [], herbs: {a:9,b:8,c:7,d:6},
+  auto: true, tab: "culti", buyMul: 1,
+  clones: { total: 20, max: 70, list: [] },
+  tower: { floor: 1, best: 1, autoClimb: false },
+  challenges: {
+    milestones: { tower50: false, clones50: false, kills100: false, rebirth1: false }
+  }
+};
+
+let cloneIdCounter = 1;
+
+// ==================== UTILITY ====================
+function fmt(n) {
+  if (n < 1000) return Math.floor(n);
+  const u = ["","K","M","B","T"];
+  let i = 0;
+  while (n >= 1000 && i < u.length-1) { n /= 1000; i++; }
+  return n.toFixed(n < 10 ? 1 : 0) + u[i];
+}
+
+function getCloneBasePower(clone) {
+  return 18 + (g.layer * 12) + (g.ri * 30) + ((clone ? clone.level : 1) * 11);
+}
+
+function getClonePowerForTask(clone, task) {
+  let power = getCloneBasePower(clone);
+  const multi = { fight: 1.5, train: 1.0, gather: 0.95, meditate: 1.35 }[task] || 1;
+  power *= multi;
+  if (task === 'fight') power *= (1 + g.cu.atk * 0.015);
+  if (task === 'train') power *= (1 + g.cu.hp * 0.012);
+  return Math.floor(power);
+}
+
+function getTotalCloneBonus(task) {
+  let total = 0;
+  g.clones.list.forEach(clone => {
+    if (clone.task === task) total += getClonePowerForTask(clone, task);
+  });
+  const count = g.clones.list.filter(c => c.task === task).length;
+  if (count > 0) {
+    total *= Math.pow(count / Math.max(1, g.clones.list.length), 0.75);
+  }
+  if (task === 'fight') total *= 1.4;
+  if (task === 'meditate') total *= 1.3;
+  return Math.floor(total);
+}
+
+function pHP() {
+  return Math.floor(180 + g.cu.hp * 95 + g.layer * 70 + getTotalCloneBonus('train') * 1.0);
+}
+
+function pATK() {
+  return Math.floor(36 + g.cu.atk * 18 + g.layer * 15 + getTotalCloneBonus('train') * 0.9);
+}
+
+function pCR() {
+  return Math.min(90, 20 + g.cu.crit * 6.5);
+}
+
+function pCD() {
+  return 70 + g.cu.critd * 21;
+}
+
+function baseQi() {
+  return (9 + g.up.flat) * Math.pow(1.5, g.up.mult) * (1 + g.layer * 0.18) * (1 + getTotalCloneBonus('meditate') * 0.007);
+}
+
+function stoneGain() {
+  return (1.6 + g.up.mine) * (1 + g.layer * 0.15) * (1 + getTotalCloneBonus('gather') * 0.008);
+}
+
+// ==================== COMBAT ====================
+function fieldSpawn() {
+  const s = g.field.stage;
+  const boss = g.field.killsStage >= 9;
+  g.field.mon = {
+    hp: Math.floor(65 * Math.pow(1.38, s-1) * (boss ? 13 : 1)),
+    maxHp: Math.floor(65 * Math.pow(1.38, s-1) * (boss ? 13 : 1)),
+    atk: Math.floor(11 * Math.pow(1.34, s-1) * (boss ? 2.2 : 1)),
+    boss, emoji: boss ? BOSSEMO[(s-1)%6] : MOBEMO[(s-1)%10],
+    name: boss ? BOSSES[(s-1)%6] : MOBS[(s-1)%10]
+  };
+}
+
+function tapMob() {
+  const m = g.field.mon;
+  if (!m) { fieldSpawn(); return; }
+
+  let dmg = Math.floor(pATK() * (0.85 + Math.random() * 0.35));
+  const crit = Math.random() * 100 < pCR();
+  if (crit) dmg = Math.floor(dmg * (1 + pCD() / 100));
+
+  m.hp -= dmg;
+  showDamage(dmg, crit);
+
+  if (m.hp <= 0) {
+    g.stones += Math.floor(stoneGain() * (8 + g.field.stage * 1.9) * (m.boss ? 12 : 2));
+    g.qi += baseQi() * (m.boss ? 14 : 3.5);
+    g.totalKills++;
+
+    if (Math.random() < (m.boss ? 0.95 : 0.65)) {
+      const k = Object.keys(g.herbs);
+      g.herbs[k[Math.floor(Math.random() * k.length)]] += m.boss ? 2 : 1;
+    }
+
+    if (m.boss) {
+      g.field.stage++;
+      g.field.killsStage = 0;
+    } else {
+      g.field.killsStage++;
+    }
+
+    fieldSpawn();
+    checkMilestones();
+  }
+
+  if (g.tab === "hunt") renderHunt();
+}
+
+function showDamage(val, crit) {
+  const area = document.getElementById("mob-area");
+  if (!area) return;
+  const el = document.createElement("div");
+  el.className = "damage-float text-xl";
+  el.style.left = (25 + Math.random() * 50) + "%";
+  el.style.top = (15 + Math.random() * 40) + "%";
+  el.style.color = crit ? "#f59e0b" : "#ef4444";
+  el.style.fontSize = crit ? "26px" : "18px";
+  el.textContent = "-" + fmt(val) + (crit ? "!" : "");
+  area.appendChild(el);
+  setTimeout(() => el.remove(), 700);
+}
+
+function meditate() {
+  g.qi += 28 + g.up.click * 13 + g.layer * 9;
+  renderLive();
+}
+
+function breakthrough(silent = false) {
+  const need = Math.floor(30 * Math.pow(1.6, g.layer + g.ri * 9));
+  if (g.qi < need) return;
+
+  g.qi -= need;
+  g.layer++;
+
+  if (g.layer > REALMS[g.ri].sub) {
+    g.ri++;
+    g.layer = 1;
+    g.stones += 250 + g.ri * 100;
+    g.clones.max += 35;
+    g.challenges.milestones.rebirth1 = true;
+    checkMilestones();
+  }
+
+  g.stones += 45;
+  renderLive();
+  if (!silent) alert("บำเพ็ญก้าวหน้า!");
+}
+
+// ==================== INFINITY TOWER ====================
+function climbTower(auto = false) {
+  const floor = g.tower.floor;
+  const isBoss = floor % 10 === 0;
+
+  const enemyHp = Math.floor(100 * Math.pow(1.3, floor - 1) * (isBoss ? 14 : 1));
+  const enemyAtk = Math.floor(14 * Math.pow(1.27, floor - 1) * (isBoss ? 2.4 : 1));
+
+  const playerDps = pATK() * 2.5;
+  const timeToKill = enemyHp / playerDps;
+  const damageTaken = enemyAtk * timeToKill * (isBoss ? 1.5 : 1);
+
+  if (damageTaken > pHP() * 0.8 && !auto) {
+    alert("พลังชีวิตไม่พอสำหรับชั้นนี้!");
+    return;
+  }
+
+  g.stones += Math.floor(20 * Math.pow(1.17, floor) * (isBoss ? 10 : 2.5));
+  g.qi += baseQi() * (isBoss ? 17 : 5);
+
+  if (isBoss) {
+    g.stones += 500 + (floor * 30);
+    g.clones.max += 10;
+  }
+
+  g.tower.floor++;
+  if (g.tower.floor > g.tower.best) g.tower.best = g.tower.floor;
+
+  if (g.tower.floor >= 50) g.challenges.milestones.tower50 = true;
+
+  checkMilestones();
+  renderLive();
+  if (g.tab === "tower") renderTower();
+
+  if (auto && g.tower.autoClimb && g.tower.floor < 400) {
+    setTimeout(() => climbTower(true), 90);
+  }
+}
+
+function toggleAutoClimb() {
+  g.tower.autoClimb = !g.tower.autoClimb;
+  if (g.tower.autoClimb) climbTower(true);
+  renderLive();
+  if (g.tab === "tower") renderTower();
+}
+
+function renderTower() {
+  const floor = g.tower.floor;
+  const isBoss = floor % 10 === 0;
+  const enemyName = isBoss ? BOSSES[(floor / 10 - 1) % 6] : MOBS[(floor - 1) % 10];
+  const enemyEmoji = isBoss ? BOSSEMO[(floor / 10 - 1) % 6] : MOBEMO[(floor - 1) % 10];
+
+  let html = `
+    <div class="bg-zinc-900 rounded-3xl p-4 mb-4">
+      <div class="flex justify-between items-center mb-3">
+        <div>
+          <div class="font-bold text-2xl">หอคอยอนันต์</div>
+          <div class="text-xs text-zinc-400">ชั้นสูงสุด: ${g.tower.best}</div>
+        </div>
+        <div class="text-right">
+          <div class="text-amber-400 text-xl font-bold">ชั้น ${floor}</div>
+          ${isBoss ? '<div class="text-red-400 text-sm">บอส</div>' : ''}
+        </div>
+      </div>
+
+      <div class="flex justify-center py-6">
+        <div class="text-[90px]">${enemyEmoji}</div>
+      </div>
+
+      <div class="text-center mb-4">
+        <div class="font-semibold">${isBoss ? "ราชาปีศาจ " : ""}${enemyName}</div>
+        <div class="text-xs text-zinc-400">ชั้น ${floor}</div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <button onclick="climbTower(false)" class="py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-lg">ไต่ชั้น</button>
+        <button onclick="toggleAutoClimb()" class="py-3.5 rounded-2xl ${g.tower.autoClimb ? 'bg-red-600 hover:bg-red-500' : 'bg-zinc-700 hover:bg-zinc-600'} font-semibold text-lg">
+          ${g.tower.autoClimb ? 'หยุด Auto' : 'Auto Climb'}
+        </button>
+      </div>
+    </div>
+
+    <div class="bg-zinc-900 rounded-3xl p-4 text-sm">
+      <div class="font-semibold mb-2">รางวัลต่อชั้น</div>
+      <div class="flex justify-between text-xs">
+        <div>หินวิญญาณ</div>
+        <div class="text-amber-400">◈ ${fmt(Math.floor(20 * Math.pow(1.17, floor) * (isBoss ? 10 : 2.5)))}</div>
+      </div>
+      ${isBoss ? `<div class="flex justify-between text-xs mt-1"><div>โบนัสบอส</div><div class="text-emerald-400">◈ 500+ + โคลนแคป +10</div></div>` : ''}
+    </div>
+  `;
+
+  document.getElementById("tab-content").innerHTML = html;
+}
+
+// ==================== CLONE SYSTEM ====================
+function createClone() {
+  const cost = Math.floor(110 * Math.pow(1.62, g.clones.total));
+  if (g.stones < cost || g.clones.total >= g.clones.max) return;
+
+  g.stones -= cost;
+  g.clones.total++;
+  g.clones.list.push({ id: cloneIdCounter++, level: 1, task: null });
+
+  checkMilestones();
+  renderLive();
+  if (g.tab === "clones") renderClones();
+}
+
+function assignTask(cloneId, task) {
+  const clone = g.clones.list.find(c => c.id === cloneId);
+  if (clone) clone.task = task;
+  renderLive();
+  if (g.tab === "clones") renderClones();
+}
+
+function levelUpClone(cloneId) {
+  const clone = g.clones.list.find(c => c.id === cloneId);
+  if (!clone) return;
+
+  const cost = Math.floor(150 * Math.pow(1.7, clone.level));
+  if (g.stones < cost) return;
+
+  g.stones -= cost;
+  clone.level = Math.min(clone.level + 1, 80);
+
+  renderLive();
+  if (g.tab === "clones") renderClones();
+}
+
+function sendToFight(cloneId) {
+  const clone = g.clones.list.find(c => c.id === cloneId);
+  if (!clone || clone.task !== 'fight') return;
+
+  const deathChance = 0.1 + (Math.random() * 0.12);
+  if (Math.random() < deathChance) {
+    g.clones.list = g.clones.list.filter(c => c.id !== cloneId);
+    g.clones.total--;
+    g.stones += 280 + (clone.level * 55);
+    alert(`โคลน #${clone.id} (Lv.${clone.level}) ตาย! ได้หินวิญญาณพิเศษ`);
+  } else {
+    g.stones += 110 + (clone.level * 22);
+    g.qi += 45 + (clone.level * 11);
+    clone.level = Math.min(clone.level + 1, 80);
+    alert(`โคลน #${clone.id} รอดชีวิตและแข็งแกร่งขึ้น!`);
+  }
+
+  renderLive();
+  if (g.tab === "clones") renderClones();
+}
+
+function autoAssign() {
+  const total = g.clones.list.length;
+  if (total === 0) return;
+
+  const per = Math.floor(total / 4);
+  g.clones.list.forEach((c, i) => {
+    if (i < per) c.task = 'fight';
+    else if (i < per * 2) c.task = 'train';
+    else if (i < per * 3) c.task = 'gather';
+    else c.task = 'meditate';
+  });
+
+  renderLive();
+  if (g.tab === "clones") renderClones();
+}
+
+function renderClones() {
+  let html = `<div class="bg-zinc-900 rounded-3xl p-4 mb-4"><div class="flex justify-between"><div><div class="font-bold text-xl">โคลนเงา</div><div class="text-xs text-zinc-400">แคป: ${g.clones.total}/${g.clones.max}</div></div><div class="flex gap-2"><button onclick="createClone()" class="px-4 py-2 bg-emerald-600 rounded-2xl text-sm">สร้าง</button><button onclick="autoAssign()" class="px-4 py-2 bg-zinc-700 rounded-2xl text-sm">Auto</button></div></div></div><div class="space-y-3">`;
+
+  g.clones.list.forEach(clone => {
+    const power = getClonePowerForTask(clone, clone.task || 'fight');
+    html += `<div class="bg-zinc-900 rounded-3xl p-4"><div class="flex justify-between"><div><div class="font-semibold">โคลน #${clone.id} <span class="text-xs text-zinc-400">(Lv.${clone.level})</span></div><div class="text-xs text-zinc-400">งาน: ${clone.task || 'ไม่มี'}</div><div class="text-emerald-400 text-sm">พลัง: ${fmt(power)}</div></div><div class="flex flex-col gap-1"><button onclick="levelUpClone(${clone.id})" class="text-xs px-3 py-1 bg-orange-600 rounded-xl">อัพเลเวล</button>${clone.task === 'fight' ? `<button onclick="sendToFight(${clone.id})" class="text-xs px-3 py-1 bg-red-600 rounded-xl">ส่งต่อสู้</button>` : ''}</div></div><div class="flex gap-2 mt-3 text-xs"><button onclick="assignTask(${clone.id}, 'fight')" class="flex-1 py-1.5 rounded-2xl ${clone.task === 'fight' ? 'bg-red-600' : 'bg-zinc-800'}">ต่อสู้</button><button onclick="assignTask(${clone.id}, 'train')" class="flex-1 py-1.5 rounded-2xl ${clone.task === 'train' ? 'bg-orange-600' : 'bg-zinc-800'}">ฝึกตน</button><button onclick="assignTask(${clone.id}, 'gather')" class="flex-1 py-1.5 rounded-2xl ${clone.task === 'gather' ? 'bg-amber-600' : 'bg-zinc-800'}">เก็บของ</button><button onclick="assignTask(${clone.id}, 'meditate')" class="flex-1 py-1.5 rounded-2xl ${clone.task === 'meditate' ? 'bg-cyan-600' : 'bg-zinc-800'}">นั่งสมาธิ</button></div></div>`;
+  });
+
+  html += `</div>`;
+  document.getElementById("tab-content").innerHTML = html;
+}
+
+// ==================== CHALLENGES ====================
+function checkMilestones() {
+  let updated = false;
+
+  if (g.tower.best >= 50 && !g.challenges.milestones.tower50) {
+    g.challenges.milestones.tower50 = true;
+    g.stones += 6000;
+    updated = true;
+  }
+
+  if (g.clones.total >= 50 && !g.challenges.milestones.clones50) {
+    g.challenges.milestones.clones50 = true;
+    g.clones.max += 40;
+    updated = true;
+  }
+
+  if (g.totalKills >= 100 && !g.challenges.milestones.kills100) {
+    g.challenges.milestones.kills100 = true;
+    g.stones += 4000;
+    updated = true;
+  }
+
+  if (updated) {
+    renderLive();
+    if (g.tab === "challenges") renderChallenges();
+  }
+}
+
+function renderChallenges() {
+  let html = `<div class="bg-zinc-900 rounded-3xl p-4 mb-4"><div class="font-bold text-xl mb-3">ความท้าทาย & Milestones</div>`;
+
+  const list = [
+    { key: 'tower50', name: 'ไต่หอคอยถึงชั้น 50', reward: 'หินวิญญาณ 6,000' },
+    { key: 'clones50', name: 'มีโคลน 50 ตัว', reward: 'โคลนแคป +40' },
+    { key: 'kills100', name: 'ฆ่าปีศาจ 100 ตัว', reward: 'หินวิญญาณ 4,000' }
+  ];
+
+  list.forEach(m => {
+    const done = g.challenges.milestones[m.key];
+    html += `<div class="flex justify-between items-center py-2 border-b border-zinc-800 last:border-none"><div><div class="font-medium">${m.name}</div><div class="text-xs text-emerald-400">${m.reward}</div></div><div class="text-right">${done ? '<span class="text-emerald-400">✓ สำเร็จ</span>' : '<span class="text-zinc-500">ยังไม่สำเร็จ</span>'}</div></div>`;
+  });
+
+  html += `</div>`;
+  document.getElementById("tab-content").innerHTML = html;
+}
+
+// ==================== RENDER ====================
+function renderLive() {
+  document.getElementById("stones").textContent = fmt(g.stones);
+  document.getElementById("coins").textContent = fmt(g.coins);
+  document.getElementById("power").textContent = `พลัง ${fmt(pATK() * 2 + pHP() * 0.3)}`;
+
+  const need = Math.floor(30 * Math.pow(1.6, g.layer + g.ri * 9));
+  const pct = Math.min(100, (g.qi / need) * 100);
+  document.getElementById("qfill").style.width = pct + "%";
+  document.getElementById("qtext").textContent = `${fmt(g.qi)} / ${fmt(need)} พลังชี่`;
+  document.getElementById("qsec").textContent = `+${fmt(baseQi())} ชี่/วิ`;
+  document.getElementById("critline").textContent = `คริ ${Math.round(pCR())}% x${(1 + pCD() / 100).toFixed(1)}`;
+
+  const btn = document.getElementById("btnBreak");
+  const can = g.qi >= need;
+  btn.textContent = g.layer >= REALMS[g.ri].sub ? "ฝ่าวิบัติฟ้า" : "ทะลุด่าน";
+  btn.className = `py-3.5 rounded-2xl font-semibold text-lg transition-colors ${can ? "bg-amber-500 text-zinc-900" : "bg-zinc-800 text-zinc-400"}`;
+}
+
+function renderHunt() {
+  const m = g.field.mon || { hp: 0, maxHp: 1, name: "—", emoji: "❓", boss: false };
+  const html = `
+    <div class="bg-zinc-900 rounded-3xl p-4 mb-4">
+      <div class="flex justify-between items-start mb-3">
+        <div>
+          <div class="font-bold text-xl ${m.boss ? 'text-red-400' : ''}">${m.boss ? "ราชาปีศาจ " : ""}${m.name}</div>
+          <div class="text-xs text-zinc-500">ด่าน ${g.field.stage} • ${g.field.killsStage}/10</div>
+        </div>
+        <div class="text-right text-sm">
+          <div class="text-amber-400">รางวัล</div>
+          <div class="font-semibold">◈ ${fmt(Math.floor(stoneGain() * (8 + g.field.stage * 1.9) * (m.boss ? 12 : 2)))}</div>
+        </div>
+      </div>
+      <div id="mob-area" onclick="tapMob()" class="relative flex justify-center items-center py-8 bg-zinc-950 rounded-2xl cursor-pointer active:scale-[0.985]">
+        <div class="text-[92px]">${m.emoji}</div>
+      </div>
+      <div class="mt-4">
+        <div class="flex justify-between text-xs mb-1"><span class="text-red-400">HP</span><span>${fmt(m.hp)} / ${fmt(m.maxHp)}</span></div>
+        <div class="h-2.5 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-red-500 to-orange-400 transition-all" style="width:${Math.max(0, (m.hp / m.maxHp) * 100)}%"></div></div>
+      </div>
+    </div>
+    <div class="grid grid-cols-3 gap-3 text-center text-sm">
+      <div class="bg-zinc-900 rounded-2xl py-3"><div class="text-xs text-zinc-500">โจมตี</div><div class="font-bold text-xl text-red-400">${fmt(pATK())}</div></div>
+      <div class="bg-zinc-900 rounded-2xl py-3"><div class="text-xs text-zinc-500">DPS</div><div class="font-bold text-xl text-cyan-400">${fmt(pATK() * 2.1)}</div></div>
+      <div class="bg-zinc-900 rounded-2xl py-3"><div class="text-xs text-zinc-500">ด่าน</div><div class="font-bold text-xl">${g.field.stage}</div></div>
+    </div>
+  `;
+  document.getElementById("tab-content").innerHTML = html;
+}
+
+function setTab(tab) {
+  g.tab = tab;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('tab-active', b.dataset.tab === tab));
+  renderTab();
+}
+
+function renderTab() {
+  const c = document.getElementById("tab-content");
+  let h = "";
+
+  if (g.tab === "culti") {
+    h = `<div class="bg-zinc-900 rounded-3xl p-4"><div class="font-semibold mb-3">สถานะ</div><div class="grid grid-cols-2 gap-y-2 text-sm"><div>ขั้น</div><div class="font-medium text-right">${REALMS[g.ri].n} ชั้น ${g.layer}</div><div>พลังชี่/วิ</div><div class="font-medium text-right text-cyan-400">${fmt(baseQi())}</div></div></div>`;
+  } else if (g.tab === "hunt") {
+    if (!g.field.mon) fieldSpawn();
+    renderHunt(); return;
+  } else if (g.tab === "tower") {
+    renderTower(); return;
+  } else if (g.tab === "clones") {
+    renderClones(); return;
+  } else if (g.tab === "challenges") {
+    renderChallenges(); return;
+  } else if (g.tab === "sys") {
+    h = `<div class="space-y-4"><button onclick="saveGame()" class="w-full py-3 bg-zinc-800 rounded-2xl">บันทึกเกม</button><button onclick="if(confirm('รีเซ็ตเกมทั้งหมด?')){localStorage.clear();location.reload()}" class="w-full py-3 text-red-400 border border-red-900/50 rounded-2xl">รีเซ็ตเกม</button></div>`;
+  }
+
+  c.innerHTML = h;
+}
+
+function saveGame() {
+  localStorage.setItem("xian_polished_save", JSON.stringify(g));
+  alert("บันทึกเรียบร้อย");
+}
+
+function loadGame() {
+  const s = localStorage.getItem("xian_polished_save");
+  if (s) {
+    try {
+      const loaded = JSON.parse(s);
+      Object.assign(g, loaded);
+      if (!g.clones.list) g.clones.list = [];
+      if (!g.tower) g.tower = { floor: 1, best: 1, autoClimb: false };
+      if (!g.challenges) g.challenges = { milestones: { tower50: false, clones50: false, kills100: false, rebirth1: false } };
+    } catch (e) {}
+  }
+  if (!g.field.mon) fieldSpawn();
+}
+
+function init() {
+  loadGame();
+  renderLive();
+  setTab("culti");
+
+  setInterval(() => {
+    if (g.auto && g.field.mon) {
+      const m = g.field.mon;
+      m.hp -= Math.floor(pATK() * 0.9);
+      if (m.hp <= 0) {
+        g.stones += Math.floor(stoneGain() * (8 + g.field.stage * 1.9));
+        g.qi += baseQi() * 3.2;
+        g.totalKills++;
+        g.field.killsStage++;
+        if (g.field.killsStage >= 10) { g.field.stage++; g.field.killsStage = 0; }
+        fieldSpawn();
+        checkMilestones();
+      }
+      if (g.tab === "hunt") renderHunt();
+    }
+    renderLive();
+  }, 350);
+
+  document.addEventListener("keydown", e => {
+    if (e.key === " " && g.tab === "hunt") {
+      e.preventDefault();
+      tapMob();
+    }
+  });
+
+  console.log("%c[仙] เกมขัดเกลาโค้ดเรียบร้อย", "color:#64748b");
+}
+
+window.onload = init;
+</script>
+</body>
+</html>
